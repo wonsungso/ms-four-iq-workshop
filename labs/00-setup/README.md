@@ -1,7 +1,7 @@
 ---
 title: 00. Azure 구독 배포
 duration_minutes:
-last_updated: 2026-11-17
+last_updated: 2026-12-04
 ---
 
 # 00. Azure 구독 배포
@@ -153,9 +153,12 @@ Azure CLI와 Azure Developer CLI(`azd`)는 로그인 정보를 별도로 관리�
 az login --use-device-code
 azd auth login --use-device-code
 azd env set FABRIC_ADMIN_UPN <실제-로그인한-구독-이메일-주소>
+azd env set AZURE_OPENAI_CHATGPT_CAPACITY 200
 ```
 
 `az login`에서 선택한 구독과 `azd up`에서 선택할 구독을 일치시키세요. Azure CLI의 구독을 변경하려면 `az account set --subscription "<사용할 구독 이름 또는 ID>"`를 실행합니다.
+
+기본 Part 1의 `low`·`medium` 비교를 위해 `gpt-5.4` 배포 용량 200을 사용합니다. 이 값은 모델의 quota 단위이며 정확한 TPM·RPM은 해당 모델 배포에서 확인합니다. 검증 과정에서 용량 50의 `medium` 요청 내부 429를 관찰했고, 충분한 용량을 할당한 뒤 세 구독 모두 비교를 통과했습니다. `AZURE_OPENAI_CHATGPT_CAPACITY`를 지정하지 않은 기존 환경의 기본값 50은 유지됩니다. 기존 배포를 갱신하려면 위 값을 설정한 후 프로비저닝을 다시 수행하고 실제 모델 용량을 확인하세요.
 
 다음 환경 설정 값을 입력합니다.
 
@@ -276,6 +279,13 @@ Part 2, Part 4, Part 5, Part 6은 소스 활동에 오류가 있거나 필요한
 2. 구독과 `.env`의 `WEB_IQ_RESOURCE_ID`에 해당하는 Web IQ 리소스를 선택하고 **Finish**를 클릭합니다.
 3. 포털이 발급한 AppID가 왼쪽 위 드롭다운에 표시되는지 확인한 뒤, **API 키 만들기**로 키를 발급합니다.
 4. 발급한 키로 저장소 루트 `.env`의 `WEB_IQ_KEY=your-web-iq-key` 자리 표시자를 교체합니다. 키는 저장소나 공유 로그에 넣지 마세요.
+
+#### 5. Web IQ Scopes 게시
+
+- 기본 Part 2의 승인 사이트 비교를 위해 [Web IQ Scopes](https://webiq.microsoft.ai/scopes)에서 방금 연결한 AppID의 Billing account를 선택합니다.
+- `ApprovedWorkshopSources` Scope를 생성하고 포함 사이트에 `learn.microsoft.com`을 추가한 뒤 **Publish**합니다. 다른 이름·목록을 사용하면 Part 2의 `SCOPE_NAME`·`APPROVED_SITES`도 맞춥니다.
+- 게시 변경은 통상 약 10분, 최대 약 30분의 전파 시간이 걸릴 수 있습니다. 제한 검색의 `scopeApplied=true`와 실제 인용 URL을 확인한 후 실습을 시작합니다.
+- 런타임 API 키는 게시된 Scope를 사용할 뿐 생성 권한이 아닙니다. Scope 생성 권한이 없다면 Billing account 관리자에게 요청합니다. 기존 Knowledge Base의 MCP 설정은 그대로 두고 비교 단계에서 별도 REST 요청을 실행합니다.
 
 #### 3. 워크샵 시작
 

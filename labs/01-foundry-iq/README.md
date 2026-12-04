@@ -1,7 +1,7 @@
 ---
 title: 01. Foundry IQ 지식 베이스 구축
 duration_minutes:
-last_updated: 2026-10-21
+last_updated: 2026-12-04
 ---
 
 # 01. Foundry IQ 지식 베이스 구축

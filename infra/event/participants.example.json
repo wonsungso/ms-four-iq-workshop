@@ -1,0 +1,19 @@
+{
+  "hostingSubscriptionId": "00000000-0000-4000-8000-000000000001",
+  "location": "swedencentral",
+  "workshopUserName": "workshop",
+  "operatorObjectId": "00000000-0000-4000-8000-000000000002",
+  "fabricAdminUpn": "operator@example.com",
+  "participants": [
+    {
+      "name": "pilot1",
+      "subscriptionId": "00000000-0000-4000-8000-000000000001",
+      "participantObjectId": "00000000-0000-4000-8000-000000000003"
+    },
+    {
+      "name": "pilot2",
+      "subscriptionId": "00000000-0000-4000-8000-000000000004",
+      "participantObjectId": "00000000-0000-4000-8000-000000000005"
+    }
+  ]
+}

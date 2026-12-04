@@ -11,6 +11,30 @@
       "path": "infra/tests/test_work_iq_auth.py",
       "sha256": "05d17100b346c29d6760a0fdedcf8623945b53a26f7f811ae70835610f9e6797",
       "reason": "Maintainer confirmed on 2026-10-21 that this repeated-digit TENANT_ID is a synthetic unit-test fixture, not a real tenant."
+    },
+    {
+      "kind": "identifier",
+      "path": "infra/event/participants.example.json",
+      "sha256": "008bf60b9309e6141ae7eb98acb2a35d7b6c84c27d3973561d60b32b070f95c8",
+      "reason": "Maintainer confirmed on 2026-12-04 that this is a synthetic subscription identifier in the example manifest."
+    },
+    {
+      "kind": "identifier",
+      "path": "infra/event/participants.example.json",
+      "sha256": "11e594f481958c10e3015d0bf0447a22f068a8a647f475df15ce2c7ab4b8f3f1",
+      "reason": "Maintainer confirmed on 2026-12-04 that this is a synthetic subscription identifier in the example manifest."
+    },
+    {
+      "kind": "identifier",
+      "path": "infra/tests/test_event_deployment.py",
+      "sha256": "bafde89c041e1756082b933aaf16cad8e65dec48de748479352f657e89dd6da5",
+      "reason": "Maintainer confirmed on 2026-12-04 that this repeated-digit identifier is a mocked tenant fixture."
+    },
+    {
+      "kind": "endpoint",
+      "path": "infra/tests/test_part1_stable_api.py",
+      "sha256": "e05db55c586e7d9a5a85bfec94b33d37ee5724f6108d3f069fdaf3a14023e114",
+      "reason": "Maintainer confirmed on 2026-12-04 that this example endpoint is only used with a recording transport and is never called."
     }
   ]
 }
