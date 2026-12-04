@@ -1,7 +1,7 @@
 ---
 title: 02. Web IQ 웹 검색 결합
 duration_minutes:
-last_updated: 2026-10-21
+last_updated: 2026-12-04
 ---
 
 # 02. Web IQ 웹 검색 결합

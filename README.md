@@ -11,7 +11,7 @@ language: ko
 execution: [codespaces, local]
 status: active
 source: "localized: https://github.com/microsoft/Build26-LAB532-from-data-to-context-agent-ready-knowledge-with-foundry-iq"
-last_updated: 2026-10-21
+last_updated: 2026-12-04
 validated_on:
 original_content_date: 2026-10-10
 ---
@@ -57,13 +57,6 @@ flowchart LR
 
     KB --> ANSWER["인용 기반 통합 답변<br/>(Part 5/6: 소스 결합)"]
 ```
-
-### 본인 환경에서 시작하기 (Self-Paced Lab)
-
-[환경 배포 가이드](labs/00-setup/README.md)의 단계를 따르세요. Codespaces 또는 로컬 VS Code에서 실습하며, 기존 devcontainer는 Python 3.12를 사용합니다. 로컬 수동 설치의 요구사항은 배포 가이드에 있습니다.
-
-기존 리소스에서 Fabric IQ가 데이터 원본 바인딩 오류를 반환하면 [기존 Ontology 바인딩 검증 및 복구](labs/00-setup/README.md#ontology-bindings)를 실행하세요. 리소스를 재생성할 필요 없이 기존 Ontology ID를 유지한 채 복구할 수 있습니다.
-
 ### 학습 경로
 
 아래 학습 경로에서 각 랩의 노트북을 바로 엽니다. 사전 요구사항, 실습, 검증과 정리 안내는 노트북에 모았습니다. 랩 README에는 메타데이터와 실행·탐색 링크만 둡니다. 공통 인증 모듈, 패키지 목록과 인덱스 복원 도구는 [workshop-support](workshop-support)에 유지합니다.
@@ -79,6 +72,21 @@ flowchart LR
 | 06 | [전체 IQ 통합 검색](labs/06-all-iq/part6-work-iq-fabric-iq-to-kb.ipynb) | Work IQ를 포함한 5개 소스를 단일 요청으로 조회 |
 
 Work IQ의 결제·테넌트·앱 등록을 준비하지 못했다면 Part 4를 건너뛰고 Part 5까지 진행할 수 있습니다. Part 6은 Part 4의 설정과 메일 준비를 재사용합니다.
+
+<details>
+<summary><strong>본인 환경에서 시작하기 (Self-Paced Lab)</strong></summary>
+
+[환경 배포 가이드](labs/00-setup/README.md)의 단계를 따르세요. Codespaces 또는 로컬 VS Code에서 실습하며, 기존 devcontainer는 Python 3.12를 사용합니다. 로컬 수동 설치의 요구사항은 배포 가이드에 있습니다.
+
+기존 리소스에서 Fabric IQ가 데이터 원본 바인딩 오류를 반환하면 [기존 Ontology 바인딩 검증 및 복구](labs/00-setup/README.md#ontology-bindings)를 실행하세요. 리소스를 재생성할 필요 없이 기존 Ontology ID를 유지한 채 복구할 수 있습니다.
+</details>
+
+<details>
+<summary><strong>사전 제공 환경에서 시작하기 (사전 배포 VM, Part 1,2,3,5)</strong></summary>
+
+[사전 배포, SSH·JupyterLab 접속과 검증 안내](workshop-support/event-lab.md)를 확인하세요. 기존 Codespaces·로컬 실습과 분리된 행사 전용 경로입니다.
+
+</details>
 
 ### 소요 시간
 

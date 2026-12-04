@@ -535,16 +535,26 @@ class NotebookWorkIQTests(unittest.TestCase):
             if cell["cell_type"] == "code" and "data_dir =" in "".join(cell["source"])
         )
         client = Mock()
+        client.send_request.return_value.status_code = 201
+        client.send_request.return_value.json.return_value = {
+            "fileId": "test-file", "fileName": "test.pdf", "fileSizeBytes": 1,
+        }
         context = {"repository_root": ROOT, "index_client": client,
-                   "FILE_KNOWLEDGE_SOURCE_NAME": "test-file-source"}
+                   "FILE_KNOWLEDGE_SOURCE_NAME": "test-file-source", "json": json,
+                   "AZURE_SEARCH_SERVICE_ENDPOINT": "https://example.search.windows.net",
+                   "AZURE_SEARCH_API_VERSION": "2026-10-01"}
         with patch("builtins.print"):
             exec(source, context)
         self.assertEqual(
             context["files_to_upload"],
             [ROOT / "data" / "ai-search-data" / "filesource" / "MSFT_cloud_architecture_zava.pdf"],
         )
-        client.upload_knowledge_source_file.assert_called_once()
-        self.assertGreater(len(client.upload_knowledge_source_file.call_args.args[1]), 0)
+        client.send_request.assert_called_once()
+        request = client.send_request.call_args.args[0]
+        self.assertIn("api-version=2026-10-01", request.url)
+        self.assertGreater(len(request.files["content"][1]), 0)
+        self.assertEqual(json.loads(request.files["metadata"][1])["fileName"],
+                         context["files_to_upload"][0].name)
 
     def test_part3_repair_uses_repository_root_from_lab_directory(self):
         with patch("subprocess.run") as run, patch("builtins.print"):

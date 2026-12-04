@@ -16,6 +16,9 @@
     },
     "deployWebIq": {
       "value": "${DEPLOY_WEB_IQ=true}"
+    },
+    "llmModelCapacity": {
+      "value": "${AZURE_OPENAI_CHATGPT_CAPACITY=50}"
     }
   }
 }
