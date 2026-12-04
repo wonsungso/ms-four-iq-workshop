@@ -55,7 +55,13 @@ except (KeyError, TypeError, ValueError):
     sys.exit("Invalid secret bundle. Use passwords of 8 to 256 characters with mixed character classes.")
 '
 
-cloud-init status --wait >/dev/null
+cloud_init_status=0
+cloud-init status --wait >&2 || cloud_init_status=$?
+case "$cloud_init_status" in
+    0) ;;
+    2) printf '%s\n' 'cloud-init completed with recoverable errors. Continuing with VM bootstrap checks.' >&2 ;;
+    *) die "cloud-init failed with exit status $cloud_init_status." ;;
+esac
 source /etc/os-release
 [[ $ID == ubuntu && $VERSION_ID == 24.04 ]] || die 'Ubuntu 24.04 is required.'
 export DEBIAN_FRONTEND=noninteractive

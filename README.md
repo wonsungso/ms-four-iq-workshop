@@ -84,7 +84,9 @@ Work IQ의 결제·테넌트·앱 등록을 준비하지 못했다면 Part 4를 
 <details>
 <summary><strong>사전 제공 환경에서 시작하기 (사전 배포 VM, Part 1,2,3,5)</strong></summary>
 
-[사전 배포, SSH·JupyterLab 접속과 검증 안내](workshop-support/event-lab.md)를 확인하세요. 기존 Codespaces·로컬 실습과 분리된 행사 전용 경로입니다.
+[참가자 안내: Azure Portal에서 JupyterLab 시작하기](workshop-support/event-participant.md) · [운영자 안내: 사전 배포와 검증](workshop-support/event-lab.md)
+
+기존 Codespaces·로컬 실습과 분리된 행사 전용 경로입니다.
 
 </details>
 
