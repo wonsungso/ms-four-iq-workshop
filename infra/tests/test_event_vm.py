@@ -46,22 +46,25 @@ class EventVmTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn("malformed-json-private-marker", result.stderr)
 
-    def test_passwords_only_reach_chpasswd_stdin_and_private_hash_config(self):
+    def test_privileged_ssh_stage_and_unprivileged_jupyter_stage_receive_separate_secrets(self):
         secrets = {"ssh_password": "Pilot-SSH-42!long", "jupyter_password": "Pilot-Lab-73!long"}
         auth = types.ModuleType("jupyter_server.auth")
         auth.passwd = lambda value: "argon2:private-hash" if value == secrets["jupyter_password"] else None
         opened = mock_open()
+        jupyter_input = io.StringIO()
+        with patch.object(sys, "stdin", io.StringIO(json.dumps(secrets))), patch.object(sys, "stdout", jupyter_input):
+            exec(compile(PYTHON_STAGES[1], "extract-jupyter-secret", "exec"), {})
+        self.assertEqual(jupyter_input.getvalue(), secrets["jupyter_password"])
+        ssh_input = io.StringIO()
+        with patch.object(sys, "stdin", io.StringIO(json.dumps(secrets))), patch.object(sys, "stdout", ssh_input), \
+                patch.object(sys, "argv", ["bootstrap", "participant"]):
+            exec(compile(PYTHON_STAGES[3], "extract-ssh-secret", "exec"), {})
+        self.assertEqual(ssh_input.getvalue(), f"participant:{secrets['ssh_password']}\n")
         with patch.dict(sys.modules, {"jupyter_server.auth": auth}), \
-                patch.object(sys, "stdin", io.StringIO(json.dumps(secrets))), \
-                patch.object(sys, "argv", ["bootstrap", "participant", "/home/participant", "pilot.swedencentral.cloudapp.azure.com"]), \
-                patch("builtins.open", opened), patch("os.chmod") as chmod, \
-                patch("subprocess.run") as run:
-            exec(compile(PYTHON_STAGES[1], "bootstrap-password-stage", "exec"), {})
-        args, kwargs = run.call_args
-        self.assertEqual(args, (["chpasswd"],))
-        self.assertEqual(kwargs["input"], f"participant:{secrets['ssh_password']}\n")
-        self.assertEqual(kwargs["stdout"], subprocess.DEVNULL)
-        self.assertEqual(kwargs["stderr"], subprocess.DEVNULL)
+                patch.object(sys, "stdin", io.StringIO(jupyter_input.getvalue())), \
+                patch.object(sys, "argv", ["bootstrap", "/home/participant", "pilot.swedencentral.cloudapp.azure.com"]), \
+                patch("builtins.open", opened), patch("os.chmod") as chmod:
+            exec(compile(PYTHON_STAGES[2], "unprivileged-jupyter-config", "exec"), {})
         config_text = "".join(call.args[0] for call in opened().write.call_args_list)
         for value in secrets.values():
             self.assertNotIn(value, config_text)
@@ -72,6 +75,8 @@ class EventVmTests(unittest.TestCase):
         self.assertTrue(config["PasswordIdentityProvider"]["password_required"])
         self.assertEqual(config["PasswordIdentityProvider"]["hashed_password"], "argon2:private-hash")
         chmod.assert_called_once_with("/home/participant/.jupyter/jupyter_server_config.json", 0o600)
+        self.assertIn('runuser -u "$workshop_user" -- "$home/.venv/bin/python" -I -c', SCRIPT)
+        self.assertIn("| /usr/sbin/chpasswd", SCRIPT)
 
     def test_boot_and_network_do_not_expose_secrets_identity_or_jupyter(self):
         boot = BICEP.split("var bootConfig = '''", 1)[1].split("'''", 1)[0]
@@ -115,7 +120,10 @@ class EventVmTests(unittest.TestCase):
         stage = EVENT.parents[1] / ".workshop" / "vm" / "bootstrap"
         self.assertEqual((stage / include).resolve(), EVENT.parents[1] / "workshop-support" / "requirements.txt")
         self.assertIn('stage="$repo/.workshop/vm/bootstrap"', SCRIPT)
-        self.assertIn('cp -a "$source_repo/." "$repo/"', SCRIPT)
+        self.assertIn('tar -C "$source_repo" -cf - .', SCRIPT)
+        self.assertIn('runuser -u "$workshop_user" -- tar -C "$repo"', SCRIPT)
+        self.assertIn("Bootstrap requires a trusted administrator staging directory.", SCRIPT)
+        self.assertNotIn("chown -R", SCRIPT)
         self.assertNotRegex(SCRIPT, r"(?i)git clone|raw\.githubusercontent|github\.com/.*/archive")
         self.assertIn("set +x", SCRIPT)
         self.assertIn("set -euo pipefail", SCRIPT)

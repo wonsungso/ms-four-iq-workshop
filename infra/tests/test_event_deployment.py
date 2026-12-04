@@ -1,6 +1,8 @@
 import importlib.util
 import json
 from pathlib import Path
+import subprocess
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -13,6 +15,45 @@ SPEC.loader.exec_module(deploy)
 class EventDeploymentTests(unittest.TestCase):
     def manifest(self):
         return json.loads((deploy.ROOT / "infra" / "event" / "participants.example.json").read_text())
+
+    def test_vm_archive_uses_only_reviewed_commit_and_current_participant_environment(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            script = root / "infra/event/bootstrap-vm.sh"
+            script.parent.mkdir(parents=True)
+            script.write_bytes(b"#!/bin/bash\n")
+            labs = root / "labs"
+            labs.mkdir()
+            lab = labs / "lab.txt"
+            lab.write_bytes(b"reviewed")
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root).decode().strip()
+
+            git("init", "--quiet")
+            git("add", "infra", "labs")
+            git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "Reviewed")
+            commit = git("rev-parse", "HEAD")
+            lab.write_bytes(b"uncommitted")
+            (labs / "operator-only.txt").write_bytes(b"untracked")
+            (root / ".env").write_bytes(b"operator environment")
+            archive = root / "upload.tar.gz"
+            archive.write_bytes(b"old staging")
+            with patch.object(deploy, "ROOT", root), patch.object(
+                deploy, "VM_SOURCE_PATHS", ("infra/event/bootstrap-vm.sh", "labs")
+            ):
+                deploy.build_vm_archive(archive, commit, b"PARTICIPANT=one\n")
+                with tarfile.open(archive, mode="r:gz") as result:
+                    self.assertEqual(set(result.getnames()), {
+                        "infra/event/bootstrap-vm.sh", "labs/lab.txt", ".env",
+                    })
+                    self.assertEqual(result.extractfile("labs/lab.txt").read(), b"reviewed")
+                    self.assertEqual(result.extractfile("infra/event/bootstrap-vm.sh").read(), b"#!/bin/bash\n")
+                    self.assertEqual(result.extractfile(".env").read(), b"PARTICIPANT=one\n")
+                    self.assertEqual(result.getmember(".env").mode, 0o600)
+                script.write_bytes(b"#!/bin/bash\n# newer operator bootstrap\n")
+                with self.assertRaisesRegex(deploy.DeploymentError, "current VM bootstrap"):
+                    deploy.build_vm_archive(archive, commit, b"PARTICIPANT=one\n")
 
     def test_default_paths_keep_new_runs_separate_from_historical_pilots(self):
         args = deploy.parser().parse_args(["validate"])
