@@ -1,4 +1,4 @@
-# 행사 실습 안내
+# 행사 실습 운영자 안내
 
 - GitHub 계정 없이 개인 VM에서 **Part 1 → 2 → 3 → 5**를 진행합니다. Work IQ는 제외합니다.
 
@@ -67,27 +67,16 @@
   ```
 
 - VM에는 지정한 커밋의 실습 파일과 해당 참가자의 `.env`만 전송됩니다. 커밋하지 않은 변경이나 이전 준비 폴더의 파일은 전송되지 않습니다. 지정한 커밋의 VM 초기화 스크립트는 현재 배포 도구와 일치해야 합니다.
+- VM 초기 설정 중 `cloud-init`이 복구 가능한 오류를 보고하면 부트스트랩은 경고를 남기고 계속합니다. 이후 SSH, JupyterLab 및 HTTPS 확인이 통과해야 VM 준비가 완료됩니다.
 
 - 검증 중 표시되는 사용자 로그인을 완료하고, 브라우저 검증은 각 VM에 실행합니다. 참가자 계정이 없는 파일럿은 모든 `event` 명령에 `--operator-test`를 추가합니다.
 - Ignite 비교는 기본 Lab 단계이며 추가 과금이 발생합니다. 행사 배포는 `gpt-5.4` 용량 200과 embedding 용량 30을 사용하므로 구독별 quota를 확보합니다. Part 1·2 검증은 추론·Scopes·Auto 비교까지 실행하고, Scope 게시 직후 전파 대기나 429가 남아 있으면 준비 완료로 간주하지 않습니다.
 - 재배포 시 Web IQ 키를 새 리소스에 맞춰 다시 발급합니다.
-- 참가자에게 **VM 주소, SSH 사용자 `workshop`, 공통 비밀번호, Azure 계정·구독, SSH 호스트 키 지문**을 별도 전달합니다.
+- 참가자에게 **Azure 계정과 배정 구독, 배정 VM 이름, JupyterLab 비밀번호**를 별도로 전달합니다. Portal에서 접속 주소를 확인할 수 있도록 참가자 계정으로 배정 VM과 공용 IP 리소스가 보이는지 사전에 확인합니다. SSH를 안내할 경우 사용자 `workshop`과 호스트 키 지문도 전달합니다.
 
 ## 참가자: 행사 당일
 
-- [Windows·Mac SSH 안내](ssh-client.md)에 따라 `ssh workshop@<VM주소>`로 접속하고 최초 지문을 확인합니다. 로컬 SSH가 없으면 JupyterLab의 **File → New → Terminal**을 사용합니다.
-- VM에서 환경 파일을 확인하고 지급받은 계정으로 로그인합니다. 키를 화면에 공유하지 않습니다.
-
-  ```bash
-  cd ~/workshop
-  nano .env
-  az login --use-device-code
-  az account set --subscription "<배정된-구독-ID>"
-  ```
-
-- `https://<VM주소>/lab`에 **SSH와 같은 비밀번호**로 로그인하고 Python 커널을 선택합니다.
-- [Part 1](../labs/01-foundry-iq/part1-standard-foundry-iq-kb.ipynb), [Part 2](../labs/02-web-iq/part2-search-mcp-kb.ipynb), [Part 3](../labs/03-fabric-iq/part3-fabric-iq-to-kb.ipynb), [Part 5](../labs/05-combined-iq/part5-except-workiq-kb.ipynb)를 실행합니다. Part 3·5의 Fabric 로그인도 완료합니다. 정상 실행 중에는 선택적 복구 셀을 실행하지 않습니다.
-- 종료 시 저장하고 `az logout`과 `exit`를 실행합니다. 참가자는 인프라를 배포·삭제하거나 NSG를 수정하지 않습니다.
+[참가자 전용 안내](event-participant.md)를 공유합니다. 참가자는 Azure Portal에서 배정 VM의 DNS 이름을 확인하고 JupyterLab에 접속합니다.
 
 ## 운영자: 행사 종료
 

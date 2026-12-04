@@ -4,6 +4,7 @@ import io
 import json
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import types
@@ -130,6 +131,29 @@ class EventVmTests(unittest.TestCase):
         self.assertIn("https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt", SCRIPT)
         self.assertNotIn("curl -s ", SCRIPT)
         self.assertIn("Secrets file must have mode 0600.", SCRIPT)
+
+    def test_bootstrap_distinguishes_recoverable_cloud_init_warnings_from_failures(self):
+        windows_bash = Path(r"C:\Program Files\Git\bin\bash.exe")
+        bash = str(windows_bash) if windows_bash.exists() else shutil.which("bash")
+        if not bash:
+            self.skipTest("Bash is not installed")
+        wait_stage = SCRIPT.split("cloud_init_status=0\n", 1)[1].split("source /etc/os-release", 1)[0]
+        code = (
+            'set -euo pipefail\n'
+            'die() { printf "%s\\n" "$1" >&2; exit 1; }\n'
+            'cloud-init() { printf "cloud-init diagnostic\\n"; return "$CLOUD_INIT_TEST_STATUS"; }\n'
+        )
+        for result, continues in ((0, True), (2, True), (1, False), (127, False)):
+            with self.subTest(cloud_init_status=result):
+                command = f"CLOUD_INIT_TEST_STATUS={result}\n{code}cloud_init_status=0\n{wait_stage}echo ready\n"
+                process = subprocess.run([bash, "-s"], input=command, capture_output=True, text=True, check=False)
+                self.assertIn("cloud-init diagnostic", process.stderr)
+                self.assertEqual(process.returncode == 0, continues)
+                self.assertEqual("ready" in process.stdout, continues)
+                if result == 2:
+                    self.assertIn("recoverable errors", process.stderr)
+                if not continues:
+                    self.assertIn(f"exit status {result}", process.stderr)
 
     def test_bash_syntax_when_git_bash_is_available(self):
         bash = Path(r"C:\Program Files\Git\bin\bash.exe")
