@@ -57,12 +57,16 @@
 
   ```bash
   event web-keys
-  event configure --component vm --password-file local-only/event-config/shared-password.txt
+  # 검토한 워크샵 소스의 전체 커밋 SHA를 지정합니다.
+  event configure --component vm --source-commit "<검토한-전체-커밋-SHA>" \
+    --password-file local-only/event-config/shared-password.txt
   event login
   event notebooks
   python -m playwright install chromium
   python infra/event/verify_vm.py --participant "<참가자>"
   ```
+
+- VM에는 지정한 커밋의 실습 파일과 해당 참가자의 `.env`만 전송됩니다. 커밋하지 않은 변경이나 이전 준비 폴더의 파일은 전송되지 않습니다. 지정한 커밋의 VM 초기화 스크립트는 현재 배포 도구와 일치해야 합니다.
 
 - 검증 중 표시되는 사용자 로그인을 완료하고, 브라우저 검증은 각 VM에 실행합니다. 참가자 계정이 없는 파일럿은 모든 `event` 명령에 `--operator-test`를 추가합니다.
 - Ignite 비교는 기본 Lab 단계이며 추가 과금이 발생합니다. 행사 배포는 `gpt-5.4` 용량 200과 embedding 용량 30을 사용하므로 구독별 quota를 확보합니다. Part 1·2 검증은 추론·Scopes·Auto 비교까지 실행하고, Scope 게시 직후 전파 대기나 429가 남아 있으면 준비 완료로 간주하지 않습니다.

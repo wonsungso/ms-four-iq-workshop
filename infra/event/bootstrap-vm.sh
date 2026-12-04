@@ -4,7 +4,7 @@
 #   --repo /home/deploymentadmin/uploaded-repository --secrets-file /home/deploymentadmin/secrets.json
 # 비밀 파일은 mode 0600의 일반 파일이며 ssh_password와 jupyter_password 문자열을 담는 JSON입니다.
 # --secrets-file을 생략하면 동일한 JSON을 stdin으로 읽습니다. 비밀번호를 인수나 run-command에 넣지 않습니다.
-# 저장소는 /home/<user>/workshop으로 복사합니다. 업로드 원본과 비밀 파일은 관리자가 이후 제거합니다.
+# `/home/<user>/workshop`에 쓰는 작업은 참가자 권한으로만 실행합니다.
 set +x
 set -euo pipefail
 umask 077
@@ -40,7 +40,7 @@ fi
 trap 'unset secret_json' EXIT
 
 # Validate before package installation or account mutation. Errors never include secret values.
-printf '%s' "$secret_json" | python3 -c '
+printf '%s' "$secret_json" | /usr/bin/python3 -I -c '
 import json, sys
 try:
     data = json.load(sys.stdin)
@@ -51,7 +51,7 @@ try:
                     any(c.isdigit() for c in p), any(not c.isalnum() for c in p)))
            for p in passwords):
         raise ValueError()
-except Exception:
+except (KeyError, TypeError, ValueError):
     sys.exit("Invalid secret bundle. Use passwords of 8 to 256 characters with mixed character classes.")
 '
 
@@ -86,32 +86,29 @@ if id "$workshop_user" >/dev/null 2>&1; then
 else
     useradd --create-home --user-group --shell /bin/bash "$workshop_user"
 fi
-chmod 0700 "$home"
-if [[ $(realpath "$source_repo") != "$repo" ]]; then
-    [[ ! -e $repo ]] || die 'Destination already exists. Re-run using --repo with the workshop repository path.'
-    install -d -m 0700 "$repo"
-    cp -a "$source_repo/." "$repo/"
-fi
-chown -R "$workshop_user:$workshop_user" "$repo"
-chmod 0700 "$repo"
-find "$repo" -name '.env' -type f -exec chmod 0600 {} +
+[[ $(realpath "$source_repo") != "$home" && $(realpath "$source_repo") != "$home/"* ]] \
+    || die 'Bootstrap requires a trusted administrator staging directory.'
+runuser -u "$workshop_user" -- chmod 0700 "$home"
+runuser -u "$workshop_user" -- install -d -m 0700 "$repo"
+tar -C "$source_repo" -cf - . \
+    | runuser -u "$workshop_user" -- tar -C "$repo" --no-same-owner --no-same-permissions -xf -
+runuser -u "$workshop_user" -- chmod 0600 "$repo/.env"
 stage="$repo/.workshop/vm/bootstrap"
-install -d -m 0700 -o "$workshop_user" -g "$workshop_user" "$stage"
-install -m 0600 -o "$workshop_user" -g "$workshop_user" "$repo/infra/event/requirements-vm.txt" "$stage/requirements-vm.txt"
+runuser -u "$workshop_user" -- install -d -m 0700 "$stage"
+runuser -u "$workshop_user" -- install -m 0600 "$repo/infra/event/requirements-vm.txt" "$stage/requirements-vm.txt"
 runuser -u "$workshop_user" -- python3.12 -m venv "$home/.venv"
 runuser -u "$workshop_user" -- "$home/.venv/bin/python" -m pip install --quiet -r "$stage/requirements-vm.txt"
-install -d -m 0700 -o "$workshop_user" -g "$workshop_user" "$home/.jupyter"
+runuser -u "$workshop_user" -- install -d -m 0700 "$home/.jupyter"
 
-printf '%s' "$secret_json" | "$home/.venv/bin/python" -c '
-import json, os, subprocess, sys
+printf '%s' "$secret_json" | /usr/bin/python3 -I -c '
+import json, sys
+sys.stdout.write(json.load(sys.stdin)["jupyter_password"])
+' | runuser -u "$workshop_user" -- "$home/.venv/bin/python" -I -c '
+import json, os, sys
 from jupyter_server.auth import passwd
-user, home, host = sys.argv[1:]
-data = json.load(sys.stdin)
-ssh_password = data["ssh_password"]
-subprocess.run(["chpasswd"], input=f"{user}:{ssh_password}\n",
-               text=True, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+home, host = sys.argv[1:]
 config = {
-    "PasswordIdentityProvider": {"hashed_password": passwd(data["jupyter_password"]), "password_required": True},
+    "PasswordIdentityProvider": {"hashed_password": passwd(sys.stdin.read()), "password_required": True},
     "IdentityProvider": {"token": ""},
     "ServerApp": {"ip": "127.0.0.1", "port": 8888, "port_retries": 0,
                   "open_browser": False, "allow_remote_access": True,
@@ -122,9 +119,12 @@ path = home + "/.jupyter/jupyter_server_config.json"
 with open(path, "w", encoding="utf-8") as stream:
     json.dump(config, stream)
 os.chmod(path, 0o600)
-' "$workshop_user" "$home" "$host"
+' "$home" "$host"
+printf '%s' "$secret_json" | /usr/bin/python3 -I -c '
+import json, sys
+print(sys.argv[1] + ":" + json.load(sys.stdin)["ssh_password"])
+' "$workshop_user" | /usr/sbin/chpasswd
 unset secret_json
-chown "$workshop_user:$workshop_user" "$home/.jupyter/jupyter_server_config.json"
 
 cat > /etc/ssh/sshd_config.d/00-event.conf <<EOF
 PermitRootLogin no

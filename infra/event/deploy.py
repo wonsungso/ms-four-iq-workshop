@@ -10,10 +10,11 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import ipaddress
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import shlex
 import shutil
@@ -268,6 +269,7 @@ def parameter_hash(parameters):
 
 
 def copy_repository(destination):
+    """Prepare a local operator workspace, never an upload source."""
     destination.mkdir(parents=True, exist_ok=True)
     for base, dirs, files in os.walk(ROOT):
         dirs[:] = [d for d in dirs if d not in EXCLUDED and not (Path(base) / d).is_symlink()]
@@ -286,6 +288,51 @@ def copy_repository(destination):
                 (target / name).write_bytes(source.read_bytes().replace(b"\r\n", b"\n"))
             else:
                 shutil.copy2(source, target / name)
+
+
+VM_SOURCE_PATHS = (
+    "README.md", "azure.yaml", "assets", "data", "labs", "workshop-support",
+    "infra/create-lakehouse.py", "infra/recreate-fabric-ontology.py",
+    "infra/event/bootstrap-vm.sh", "infra/event/requirements-vm.txt",
+    "infra/event/verify_notebooks.py",
+)
+
+
+def build_vm_archive(destination, source_commit, participant_env):
+    if not source_commit or not re.fullmatch(r"[a-f0-9]{40}", source_commit):
+        raise DeploymentError("Specify a reviewed full Git commit SHA with --source-commit.")
+    source = subprocess.run(
+        ["git", "archive", "--format=tar", source_commit, "--", *VM_SOURCE_PATHS],
+        cwd=ROOT, capture_output=True, check=False,
+    )
+    if source.returncode:
+        raise DeploymentError("Could not archive the reviewed Git commit. Verify that it contains the VM source files.")
+    bootstrap = "infra/event/bootstrap-vm.sh"
+    with tarfile.open(fileobj=io.BytesIO(source.stdout), mode="r:") as committed:
+        expected = (ROOT / bootstrap).read_bytes().replace(b"\r\n", b"\n")
+        for member in committed.getmembers():
+            path = PurePosixPath(member.name)
+            if (path.is_absolute() or ".." in path.parts or "\\" in member.name
+                    or not (member.isdir() or member.isfile())):
+                raise DeploymentError("Unsafe path or file type in the reviewed Git commit.")
+            if (any(part.startswith(".env") or part in EXCLUDED for part in path.parts)
+                    or path.suffix.lower() in {".pem", ".key", ".log", ".pyc"}):
+                raise DeploymentError("Private or generated path in the reviewed VM source.")
+        script = committed.extractfile(bootstrap)
+        if script is None or script.read().replace(b"\r\n", b"\n") != expected:
+            raise DeploymentError("The reviewed commit must contain the current VM bootstrap.")
+        secure_write(destination, "")
+        with tarfile.open(destination, mode="w:gz") as archive:
+            for member in committed.getmembers():
+                if member.name == bootstrap:
+                    member.size = len(expected)
+                    archive.addfile(member, io.BytesIO(expected))
+                elif member.isfile():
+                    archive.addfile(member, committed.extractfile(member))
+            entry = tarfile.TarInfo(".env")
+            entry.mode = 0o600
+            entry.size = len(participant_env)
+            archive.addfile(entry, io.BytesIO(participant_env))
 
 
 class Event:
@@ -875,47 +922,33 @@ class Event:
         client.connect(host, username=vm["adminUserName"], key_filename=str(self.directory / "admin-key"),
                        allow_agent=False, look_for_keys=False, timeout=60, banner_timeout=60, auth_timeout=60,
                        compress=True)
-        repo = self.repo(p)
-        copy_repository(repo)
-        secure_write(repo / ".env", self.env_path(p).read_text())
         shared = self.directory / "ssh-password"
         per_vm = self.directory / p["name"] / "jupyter-password"
         bundle = json.dumps({"ssh_password": password, "jupyter_password": password})
-        remote = f"/home/{vm['adminUserName']}/uploaded-repository"
-        local_archive = private_path(self.directory / p["name"] / "upload.tar.gz")
-        secure_write(local_archive, "")
-        with tarfile.open(local_archive, "w:gz") as archive:
-            for path in repo.rglob("*"):
-                if path.is_file() and not path.is_symlink():
-                    archive.add(path, arcname=path.relative_to(repo).as_posix(), recursive=False)
-        remote_archive = f"/home/{vm['adminUserName']}/upload.tar.gz"
+        upload_name = f"workshop-upload-{uuid.uuid4().hex}"
+        remote = f"/home/{vm['adminUserName']}/{upload_name}"
+        local_archive = private_path(self.directory / p["name"] / f"{upload_name}.tar.gz")
+        remote_archive = f"{remote}/upload.tar.gz"
+        created = False
         try:
+            build_vm_archive(local_archive, self.args.source_commit, self.env_path(p).read_bytes())
+            _, mkdir, _ = client.exec_command("mkdir -m 700 -- " + shlex.quote(remote), timeout=30)
+            if mkdir.channel.recv_exit_status():
+                raise DeploymentError("Could not create fresh remote staging directory.")
+            created = True
             with client.open_sftp() as sftp:
                 sftp.put(str(local_archive), remote_archive)
                 sftp.chmod(remote_archive, 0o600)
             command = (
-                "mkdir -p -- " + shlex.quote(remote)
-                + " && chmod 700 -- " + shlex.quote(remote)
-                + " && tar -xzf " + shlex.quote(remote_archive) + " -C " + shlex.quote(remote)
+                "tar -xzf " + shlex.quote(remote_archive) + " -C " + shlex.quote(remote)
                 + " && rm -f -- " + shlex.quote(remote_archive)
             )
             _, unpacked, _ = client.exec_command(command, timeout=120)
             if unpacked.channel.recv_exit_status():
                 raise DeploymentError("Encrypted repository upload extraction failed.")
             local_archive.unlink()
-            destination = f"/home/{workshop_user}/workshop"
-            _, probe, _ = client.exec_command("sudo -n test -d " + shlex.quote(destination))
-            probe_status = probe.channel.recv_exit_status()
-            if probe_status not in (0, 1):
-                raise DeploymentError("Unable to inspect existing workshop repository.")
-            target = destination if probe_status == 0 else remote
-            if probe_status == 0:
-                command = f"sudo -n cp -a {shlex.quote(remote)}/. {shlex.quote(target)}/"
-                _, stdout, _ = client.exec_command(command)
-                if stdout.channel.recv_exit_status():
-                    raise DeploymentError("Remote repository refresh failed.")
             command = ("sudo -n bash " + shlex.quote(remote + "/infra/event/bootstrap-vm.sh")
-                       + " --host " + shlex.quote(host) + " --user " + shlex.quote(workshop_user) + " --repo " + shlex.quote(target))
+                       + " --host " + shlex.quote(host) + " --user " + shlex.quote(workshop_user) + " --repo " + shlex.quote(remote))
             stdin, stdout, stderr = client.exec_command(command, timeout=7200)
             stdin.write(bundle)
             stdin.channel.shutdown_write()
@@ -941,13 +974,22 @@ class Event:
             secure_write(per_vm, password)
             self.entry(p)["outputs"]["vmConfigured"] = True
             self.save()
-            _, stdout, _ = client.exec_command("rm -rf -- " + shlex.quote(remote))
-            if stdout.channel.recv_exit_status():
-                raise DeploymentError("Remote staging cleanup failed.")
         finally:
-            if local_archive.exists():
-                local_archive.unlink()
-            client.close()
+            failed = sys.exc_info()[0] is not None
+            try:
+                local_archive.unlink(missing_ok=True)
+            finally:
+                try:
+                    if created:
+                        _, cleanup, _ = client.exec_command("rm -rf -- " + shlex.quote(remote), timeout=120)
+                        if cleanup.channel.recv_exit_status():
+                            raise DeploymentError("Remote staging cleanup failed.")
+                except (OSError, paramiko.SSHException, DeploymentError):
+                    if not failed:
+                        raise
+                    print("Remote staging cleanup failed; remove the private administrator upload directory.", file=sys.stderr)
+                finally:
+                    client.close()
 
 
 def parser():
@@ -963,6 +1005,7 @@ def parser():
     key_source.add_argument("--keys-file", help=f"Private JSON mapping HoL names to Web IQ keys. Default: {DEFAULT_KEYS_FILE}")
     key_source.add_argument("--key-dir", help="Legacy private directory containing <participant-name>.txt Web IQ keys.")
     p.add_argument("--password-file", help="Private local file supplying the common fixed SSH and JupyterLab password.")
+    p.add_argument("--source-commit", help="Reviewed full Git commit SHA for the participant VM upload.")
     p.add_argument("--confirm-owner", help="Explicit recorded deployment owner required for destructive cleanup.")
     p.add_argument("--resource-id", help="Manual Developer Portal mapping assertion for web-key.")
     p.add_argument("--vm-size", default="Standard_D2s_v5")
@@ -979,6 +1022,8 @@ def execute(args):
             raise DeploymentError("configure requires --component data, fabric or vm.")
         if args.phase == "configure" and args.component == "vm":
             load_shared_password(args.password_file)
+            if not args.source_commit or not re.fullmatch(r"[a-f0-9]{40}", args.source_commit):
+                raise DeploymentError("Specify a reviewed full Git commit SHA with --source-commit.")
         if args.phase == "web-key" and (not args.participant or not args.resource_id):
             raise DeploymentError("web-key requires --participant and --resource-id.")
         if args.phase == "destroy" and args.participant:
