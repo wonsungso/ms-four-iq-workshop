@@ -1,6 +1,7 @@
 import ast
 import importlib.util
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -8,6 +9,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
+from azure.core.exceptions import ClientAuthenticationError
 from azure.search.documents.indexes.models import WorkIQKnowledgeSource
 from azure.search.documents.knowledgebases.models import (
     KnowledgeBaseRetrievalRequest,
@@ -181,13 +183,37 @@ class NotebookWorkIQTests(unittest.TestCase):
         self.assertIs(factory.call_args.kwargs["prompt_callback"], auth.device_code_prompt)
         factory.return_value.get_token.assert_called_once_with("https://search.azure.com/.default")
 
-    def test_other_fabric_parts_use_same_korean_prompt(self):
+    def test_self_paced_fabric_parts_keep_korean_device_prompt(self):
         for part, cell_id in ((3, "b26670fa"), (5, "0359e3aa")):
             with self.subTest(part=part), patch.dict("sys.modules", {"work_iq_auth": auth}), \
+                 patch.dict(os.environ, clear=True), patch("azure.identity.AzureCliCredential") as cli, \
                  patch("azure.identity.DeviceCodeCredential") as factory, patch("builtins.print"):
-                exec(self.source(part, cell_id), {"AZURE_TENANT_ID": TENANT_ID})
+                exec(self.source(part, cell_id), {"os": os, "AZURE_TENANT_ID": TENANT_ID})
+            cli.assert_not_called()
             self.assertIs(factory.call_args.kwargs["prompt_callback"], auth.device_code_prompt)
             factory.return_value.get_token.assert_called_once_with("https://search.azure.com/.default")
+
+    def test_event_fabric_parts_reuse_cli_login_without_device_prompt(self):
+        for part, cell_id in ((3, "b26670fa"), (5, "0359e3aa")):
+            context = {"os": os, "AZURE_TENANT_ID": TENANT_ID}
+            with self.subTest(part=part), patch.dict(os.environ, {"AZURE_TOKEN_CREDENTIALS": "AzureCliCredential"}), \
+                 patch("azure.identity.AzureCliCredential") as cli, \
+                 patch("azure.identity.DeviceCodeCredential") as device, patch("builtins.print") as output:
+                cli.return_value.get_token.return_value = SimpleNamespace(token="test-delegated-token")
+                source = self.source(part, cell_id)
+                exec(source, context)
+                exec(source, context)
+                self.assertEqual(context["user_token"], "test-delegated-token")
+                self.assertEqual(cli.call_count, 2)
+                cli.assert_called_with(tenant_id=TENANT_ID)
+                cli.return_value.get_token.assert_called_with("https://search.azure.com/.default")
+
+                output.reset_mock()
+                cli.return_value.get_token.side_effect = ClientAuthenticationError("Login required")
+                with self.assertRaisesRegex(RuntimeError, "az login --use-device-code"):
+                    exec(source, context)
+                output.assert_not_called()
+                device.assert_not_called()
 
     def test_work_iq_login_cells_use_shared_device_flow_credential(self):
         for part, cell_id in ((4, "01889729"), (6, "60e73b50")):
