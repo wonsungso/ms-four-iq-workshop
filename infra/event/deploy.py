@@ -293,6 +293,7 @@ def copy_repository(destination):
 VM_SOURCE_PATHS = (
     "README.md", "azure.yaml", "assets", "data", "labs", "workshop-support",
     "infra/create-lakehouse.py", "infra/recreate-fabric-ontology.py",
+    "infra/configure-work-iq.py",
     "infra/event/bootstrap-vm.sh", "infra/event/requirements-vm.txt",
     "infra/event/verify_notebooks.py",
 )
@@ -742,6 +743,8 @@ class Event:
             secure_write(repo / ".env", self.env_path(p).read_text())
         values = self.entry(p)["outputs"]["backend"]["environment"]
         env = {k: v for k, v in os.environ.items() if not k.startswith(("AZURE_", "FABRIC_", "WEB_IQ", "WORK_IQ"))}
+        if "AZURE_CONFIG_DIR" in os.environ:
+            env["AZURE_CONFIG_DIR"] = os.environ["AZURE_CONFIG_DIR"]
         env.update({k: str(v) for k, v in values.items()})
         env.update({"AZURE_TOKEN_CREDENTIALS": "AzureCliCredential", "FABRIC_LAB_USER_OID": p["participantObjectId"],
                     "FABRIC_WORKSPACE_NAME": f"event-{self.owner}-{p['name']}"})

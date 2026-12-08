@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 from pathlib import Path
 import subprocess
 import tarfile
@@ -15,6 +16,22 @@ SPEC.loader.exec_module(deploy)
 class EventDeploymentTests(unittest.TestCase):
     def manifest(self):
         return json.loads((deploy.ROOT / "infra" / "event" / "participants.example.json").read_text())
+
+    def test_setup_environment_reuses_cli_profile_without_inheriting_other_azure_settings(self):
+        event = Mock()
+        event.repo.return_value = Path("isolated-repository")
+        event.env_path.return_value.exists.return_value = False
+        event.entry.return_value = {"outputs": {"backend": {"environment": {"AZURE_SUBSCRIPTION_ID": "expected"}}}}
+        event.owner = "owner"
+        participant = {"name": "presenter", "participantObjectId": "presenter-id"}
+        with patch.dict(os.environ, {"AZURE_CONFIG_DIR": "presenter-profile", "AZURE_SUBSCRIPTION_ID": "other",
+                                     "AZURE_CLIENT_SECRET": "unrelated"}, clear=True), \
+             patch.object(deploy, "copy_repository"), patch.object(deploy, "run") as run:
+            _, env = deploy.Event.setup_environment(event, participant)
+        self.assertEqual(env["AZURE_CONFIG_DIR"], "presenter-profile")
+        self.assertEqual(env["AZURE_SUBSCRIPTION_ID"], "expected")
+        self.assertNotIn("AZURE_CLIENT_SECRET", env)
+        self.assertEqual(run.call_args.kwargs["env"], env)
 
     def test_vm_archive_uses_only_reviewed_commit_and_current_participant_environment(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -54,6 +71,14 @@ class EventDeploymentTests(unittest.TestCase):
                 script.write_bytes(b"#!/bin/bash\n# newer operator bootstrap\n")
                 with self.assertRaisesRegex(deploy.DeploymentError, "current VM bootstrap"):
                     deploy.build_vm_archive(archive, commit, b"PARTICIPANT=one\n")
+
+    def test_reviewed_vm_archive_includes_work_iq_setup(self):
+        commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=deploy.ROOT, text=True).strip()
+        with tempfile.TemporaryDirectory() as directory, patch.object(deploy, "secure_write"):
+            destination = Path(directory) / "vm.tar.gz"
+            deploy.build_vm_archive(destination, commit, b"")
+            with tarfile.open(destination, "r:gz") as archive:
+                self.assertTrue(archive.getmember("infra/configure-work-iq.py").isfile())
 
     def test_default_paths_keep_new_runs_separate_from_historical_pilots(self):
         args = deploy.parser().parse_args(["validate"])

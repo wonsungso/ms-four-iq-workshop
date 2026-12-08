@@ -27,7 +27,7 @@
   event() { python infra/event/deploy.py "$@"; }
   ```
 
-- 아래 순서로 **구독당 RG 1개**에 배포합니다. SSH는 승인된 대역만 허용하며, 행사장 대역은 추후 전달받아 일괄 적용합니다.
+- 아래 순서로 **구독당 RG 1개**에 배포합니다. 테넌트가 다른 환경은 별도 `AZURE_CONFIG_DIR`, `--manifest`, `--state-dir`을 사용합니다. SSH는 승인된 대역만 허용하며, 행사장 대역은 추후 전달받아 일괄 적용합니다.
 
   ```bash
   event validate
@@ -67,6 +67,7 @@
   ```
 
 - VM에는 지정한 커밋의 실습 파일과 해당 참가자의 `.env`만 전송됩니다. 커밋하지 않은 변경이나 이전 준비 폴더의 파일은 전송되지 않습니다. 지정한 커밋의 VM 초기화 스크립트는 현재 배포 도구와 일치해야 합니다.
+- 시연자 VM에서 Part 4·6을 실행하려면 [Part 4의 Search 관리 ID 연결](../labs/04-work-iq/part4-work-iq-to-kb.ipynb#시작-준비-search-관리-id-연결)과 환경 변수 설정을 완료합니다. Azure와 Fabric은 터미널의 Azure CLI 로그인을 재사용합니다. Work IQ와 데모 메일 발송은 별도로 인증합니다.
 - VM 초기 설정 중 `cloud-init`이 복구 가능한 오류를 보고하면 부트스트랩은 경고를 남기고 계속합니다. 이후 SSH, JupyterLab 및 HTTPS 확인이 통과해야 VM 준비가 완료됩니다.
 
 - 검증 중 표시되는 사용자 로그인을 완료하고, 브라우저 검증은 각 VM에 실행합니다. 참가자 계정이 없는 파일럿은 모든 `event` 명령에 `--operator-test`를 추가합니다.

@@ -18,6 +18,23 @@ def login_azure_cli(subscription: str = "") -> None:
     executable = shutil.which("az")
     if not executable:
         raise RuntimeError("Azure CLI가 없습니다. Codespaces를 사용하거나 Azure CLI를 설치하세요.")
+    if os.getenv("AZURE_TOKEN_CREDENTIALS") == "AzureCliCredential":
+        target = subscription.strip()
+        if not target:
+            raise RuntimeError("행사 VM의 .env에 AZURE_SUBSCRIPTION_ID가 필요합니다. 스태프에게 알려 주세요.")
+        try:
+            subprocess.run(
+                [executable, "account", "get-access-token", "--subscription", target,
+                 "--scope", "https://search.azure.com/.default", "--output", "none"],
+                capture_output=True, check=True,
+            )
+            subprocess.run([executable, "account", "set", "--subscription", target], check=True)
+        except subprocess.CalledProcessError:
+            raise RuntimeError(
+                "JupyterLab 터미널에서 az login --use-device-code로 배정 계정에 다시 로그인한 뒤 이 셀을 실행하세요."
+            ) from None
+        print("기존 Azure CLI 로그인을 재사용했습니다.")
+        return
     print("Azure 로그인: 아래 주소와 코드로 로그인하세요. 이미 로그인했어도 다시 실행할 수 있습니다.", flush=True)
     environment = dict(os.environ, AZURE_CORE_LOGIN_EXPERIENCE_V2="off")
     with subprocess.Popen(
