@@ -172,16 +172,52 @@ class NotebookWorkIQTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "git pull --ff-only"):
                     exec(self.source(part, cell_id), {})
 
+    def test_event_login_cells_reuse_cli_for_the_deployed_subscription(self):
+        for part, cell_id in ((4, "a4c11f01"), (6, "a6c11f01")):
+            with self.subTest(part=part), patch.dict("sys.modules", {"work_iq_auth": auth}), \
+                 patch.dict(os.environ, {"AZURE_TOKEN_CREDENTIALS": "AzureCliCredential"}), \
+                 patch("importlib.reload", return_value=auth), \
+                 patch("dotenv.dotenv_values", return_value={"AZURE_SUBSCRIPTION_ID": "deployed"}), \
+                 patch.object(auth.shutil, "which", return_value="az"), \
+                 patch.object(auth.subprocess, "run") as run, \
+                 patch.object(auth.subprocess, "Popen") as interactive, patch("builtins.print"):
+                context = {"repository_root": ROOT}
+                exec(self.source(part, cell_id), context)
+                self.assertIn("deployed", run.call_args_list[0].args[0])
+                self.assertEqual(run.call_args.args[0], ["az", "account", "set", "--subscription", "deployed"])
+                run.reset_mock()
+                run.side_effect = auth.subprocess.CalledProcessError(1, "az")
+                with self.assertRaisesRegex(RuntimeError, "az login --use-device-code"):
+                    exec(self.source(part, cell_id), context)
+                run.assert_called_once()
+                interactive.assert_not_called()
+
     def test_fabric_device_login_uses_korean_prompt(self):
         credential = Mock()
         context = {"WORK_IQ_TENANT_ID": TENANT_ID, "WORK_IQ_CLIENT_ID": CLIENT_ID,
                    "WORK_IQ_APPLICATION_ID": APP_ID, "AZURE_TENANT_ID": TENANT_ID,
-                   "WorkIQUserCredential": Mock(return_value=credential)}
+                   "WorkIQUserCredential": Mock(return_value=credential), "os": os}
         with patch.dict("sys.modules", {"work_iq_auth": auth}), \
+             patch.dict(os.environ, clear=True), \
              patch("azure.identity.DeviceCodeCredential") as factory, patch("builtins.print"):
             exec(self.source(6, "60e73b50"), context)
         self.assertIs(factory.call_args.kwargs["prompt_callback"], auth.device_code_prompt)
         factory.return_value.get_token.assert_called_once_with("https://search.azure.com/.default")
+
+    def test_part6_event_fabric_uses_cli_but_work_iq_keeps_its_assertion(self):
+        work_iq = Mock()
+        context = {"WORK_IQ_TENANT_ID": TENANT_ID, "WORK_IQ_CLIENT_ID": CLIENT_ID,
+                   "WORK_IQ_APPLICATION_ID": APP_ID, "AZURE_TENANT_ID": TENANT_ID,
+                   "WorkIQUserCredential": Mock(return_value=work_iq), "os": os}
+        with patch.dict("sys.modules", {"work_iq_auth": auth}), \
+             patch.dict(os.environ, {"AZURE_TOKEN_CREDENTIALS": "AzureCliCredential"}), \
+             patch("azure.identity.AzureCliCredential") as cli, \
+             patch("azure.identity.DeviceCodeCredential") as device, patch("builtins.print"):
+            exec(self.source(6, "60e73b50"), context)
+        cli.assert_called_once_with(tenant_id=TENANT_ID)
+        cli.return_value.get_token.assert_called_once_with("https://search.azure.com/.default")
+        work_iq.get_assertion.assert_called_once_with()
+        device.assert_not_called()
 
     def test_self_paced_fabric_parts_keep_korean_device_prompt(self):
         for part, cell_id in ((3, "b26670fa"), (5, "0359e3aa")):
@@ -220,7 +256,7 @@ class NotebookWorkIQTests(unittest.TestCase):
             context = {
                 "WORK_IQ_TENANT_ID": TENANT_ID, "WORK_IQ_CLIENT_ID": CLIENT_ID,
                 "WORK_IQ_APPLICATION_ID": APP_ID, "AZURE_TENANT_ID": TENANT_ID,
-                "WorkIQUserCredential": Mock(return_value=Mock()),
+                "WorkIQUserCredential": Mock(return_value=Mock()), "os": os,
             }
             with self.subTest(part=part), patch.dict("sys.modules", {"work_iq_auth": auth}), \
                  patch("azure.identity.DeviceCodeCredential"), patch("builtins.print"):
